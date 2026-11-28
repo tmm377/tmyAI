@@ -1,83 +1,81 @@
 # Streaming Agent
 
-用于从零开发 Streaming Agent 的项目骨架。已定义共享 RunEvent 协议，并提供 SSE 编码、空闲心跳与前端接收演示；尚未接入实际 Agent 或模型。
+从零开发 Streaming Agent 的项目骨架，已实现 RunEvent 协议、SSE 编码、空闲心跳与前端接收演示。后端现使用 Python；尚未接入实际 Agent、模型或数据库。
 
 ## 技术框架
 
-- 前端：React + TypeScript + Webpack，开发端口 `3000`。
-- 后端：Node.js + Express，默认端口 `3001`，可通过 `PORT` 环境变量修改。
-- 保留现有依赖、锁文件及构建配置，不需要更换技术栈。
+- 前端：React + TypeScript + Webpack，开发端口 `3000`，本次迁移不修改前端。
+- 后端：Python 3.11+、FastAPI、Uvicorn、Pydantic，默认 `127.0.0.1:3001`。
+- Python 依赖使用项目内虚拟环境隔离，并提供已测试的版本约束。
+- 旧 Node/Express 源码和依赖暂留作回退，不是当前 Python 服务的依赖。
 
 ## 目录
 
 ```text
 shared/
-  run-event.ts            前后端共享事件协议（仅类型）
-  run-event.type-test.ts  协议的编译期类型检查用例
+  run-event.ts             前端 RunEvent 类型契约
+  run-event.type-test.ts   TypeScript 编译期协议检查
 frontend/
-  public/index.html  HTML 模板
-  src/index.tsx      React 挂载入口
-  src/App.tsx        SSE 接收演示与连接状态
-  src/sseDecode.ts   EventSource data 的 JSON 解码
-  src/App.css        基础样式
-  webpack.config.js
-  tsconfig.json
-  package.json
-  package-lock.json
+  src/App.tsx              SSE 接收、连接状态和最近心跳
+  src/sseDecode.ts         业务事件 JSON 解码
 backend/
-  server.js          Express 入口，提供健康检查和 /sse 演示
-  sseEncode.js       RunEvent 与独立心跳的 SSE 编码
-  sseEncode.test.js  编码断言测试
-  sse.integration.test.js  SSE 持续连接与空闲心跳测试
-  package.json
-  package-lock.json
+  app/
+    __main__.py            python -m app 启动入口
+    main.py                /health、/sse、CORS 与演示业务源
+    run_event.py           Pydantic RunEvent 可辨识联合类型
+    sse.py                 SSE 编码与 5 秒空闲心跳
+  tests/
+    test_run_event.py      四种事件、JSON 编码与非法数据测试
+    test_sse.py            心跳、计时重置、取消和清理测试
+    test_http.py           真实 Uvicorn HTTP/SSE 集成测试
+  pyproject.toml           Python 依赖和项目元数据
+  requirements.lock        已测试的精确依赖版本约束（含测试依赖）
+  server.js                旧 Node 入口，仅用于回退
+  sseEncode.js             旧 Node 编码器
+  sseEncode.test.js         旧 Node 编码测试
+  sse.integration.test.js  也可测试已运行的 Python SSE 端口
 ```
-
-## RunEvent 协议
-
-`shared/run-event.ts` 是事件结构的唯一类型定义，包含四种事件：
-
-| type | data | 含义 |
-| --- | --- | --- |
-| `run.started` | `{}` | 执行开始 |
-| `text.delta` | `{ delta: string }` | 本次新增文本，不是累计全文 |
-| `run.completed` | `{}` | 执行成功结束 |
-| `run.failed` | `{ code: string, message: string }` | 执行失败结束 |
-
-每个事件都有 `runId`、`seq`、`timestamp`：
-
-- 同一次执行的 `runId` 相同；`seq` 从 1 开始逐个递增。
-- `timestamp` 使用 ISO 8601 字符串，例如 `2026-11-27T08:00:00.000Z`。
-- 以 `run.started` 开始，以 `run.completed` 或 `run.failed` 之一结束，结束后不再发送事件。
-- 无载荷事件的 `data` 使用 `Record<string, never>`，而不是 TypeScript 中含义更宽的 `{}`。
-
-前端组件可使用类型导入（不产生运行时代码）：
-
-```ts
-// 在 frontend/src 下的文件中使用
-import type { RunEvent } from '../../shared/run-event';
-```
-
-后端保持 JavaScript 技术栈不变，后续实现事件发送器时可通过 JSDoc 引用同一份类型：
-
-```js
-// 在 backend/server.js 中使用
-/** @typedef {import('../shared/run-event').RunEvent} RunEvent */
-```
-
-协议类型本身不负责运行时 JSON 校验。
-序号递增、时间格式和生命周期约束需要运行逻辑保证，不能仅靠类型声明强制执行。
-运行下方的 `npx tsc --noEmit` 会同时检查共享协议与类型测试用例。
 
 ## 启动
 
-推荐使用 Node.js 22 或更新的受支持 LTS 版本。前后端分别在两个终端运行：
+前后端分别在两个终端运行。前端建议使用 Node.js 22 或更新的受支持 LTS，后端需要 Python 3.11+（本机已使用 Python 3.13 验证）。
+
+### Python 后端
+
+首次安装，在项目根目录执行：
 
 ```bash
 cd backend
-npm install
-npm start
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -c requirements.lock -e '.[test]'
+python -m app
 ```
+
+已有虚拟环境和依赖时，在项目根目录直接执行：
+
+```bash
+cd backend
+.venv/bin/python -m app
+```
+
+`HOST`、`PORT` 环境变量可覆盖监听地址和端口，例如：
+
+```bash
+HOST=127.0.0.1 PORT=3002 .venv/bin/python -m app
+```
+
+`python -m app` 默认不自动重载，关闭服务时最多等待 5 秒让活动请求退出，避免无限 SSE 阻止服务停止。开发时需要热重载，可改用下列命令，不要同时启动两份服务：
+
+```bash
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 3001 --timeout-graceful-shutdown 5 --reload
+```
+
+先停止旧的 3001 服务，再启动新服务，避免端口冲突。macOS 不支持 Linux 的 `fuser -k 3001/tcp` 写法；优先在运行服务的原终端使用 Ctrl+C。
+
+### React 前端
+
+在项目根目录的另一个终端执行：
 
 ```bash
 cd frontend
@@ -85,37 +83,79 @@ npm install
 npm start
 ```
 
-已安装依赖时，可跳过 `npm install`。
+已经安装依赖时可跳过 `npm install`。
 
 - 前端：<http://localhost:3000/>，自动连接 SSE，显示业务事件、连接状态和最近心跳。
-- 后端：<http://localhost:3001/health>，返回 `{"status":"healthy"}`。
-- SSE：<http://localhost:3001/sse>，可用 `curl -N http://localhost:3001/sse` 观察原始流。
+- 健康检查：<http://localhost:3001/health>，仍返回 `{"status":"healthy"}`。
+- SSE：<http://localhost:3001/sse>，可执行 `curl -N http://localhost:3001/sse` 观察原始流。
+- Python API 文档：<http://localhost:3001/docs>。
+- CORS 允许来源保持为 `http://localhost:3000`；使用其他前端来源时需要同步调整配置。
 
-### SSE 空闲心跳
+## RunEvent 协议
 
-- 演示连接在第 0 秒发送 `run.started`，第 3、15 秒发送 `text.delta`。
-- 每次发送业务数据后重新计算空闲期；连续 5 秒未发送数据才发送一次心跳，继续空闲则每 5 秒重复。
+前端类型定义在 [run-event.ts](<shared/run-event.ts>)，Python 对应模型在 [run_event.py](<backend/app/run_event.py>)。两端使用相同 JSON 协议，修改字段时需要同步维护；目前没有自动类型生成。
+
+| type | data | 含义 |
+| --- | --- | --- |
+| `run.started` | `{}` | 执行开始 |
+| `text.delta` | `{ delta: string }` | 新增文本片段，不是累计全文 |
+| `run.completed` | `{}` | 执行成功结束 |
+| `run.failed` | `{ code: string, message: string }` | 执行失败结束 |
+
+每个业务事件都有 `runId`、`seq`、`timestamp`：
+
+- 同一次执行使用同一个 `runId`，`seq` 从 1 开始逐个递增。
+- `timestamp` 使用带时区的 ISO 8601 字符串，后端输出 UTC 毫秒格式。
+- Python 内部字段 `run_id` 序列化后仍为 `runId`，不改变前端协议。
+- Python 使用 Pydantic 校验事件结构和字段，拒绝额外字段；序号的跨事件连续性、生命周期还需要业务逻辑保证。
+- 正式的 Run 应以 `run.started` 开始，以 `run.completed` 或 `run.failed` 结束；终止事件后不再产生该 Run 的业务事件。
+- 当前仍是等价迁移的定时演示：只发送开始和两段正文，不模拟完整 Run 生命周期。
+- 前端解码器目前仍是 JSON 解析与类型断言，没有完整的运行时结构校验。
+
+## SSE 和空闲心跳
+
+- 业务事件编码为 `data: <RunEvent JSON>\n\n`，由 EventSource 的 `onmessage` 接收。
+- 演示在第 0 秒发送 `run.started`，第 3、15 秒发送 `text.delta`。
+- 每次业务输出后重新计算空闲期：连续 5 秒没有数据才发心跳，继续空闲则每 5 秒重复。
 - 预期时间线：0 秒业务 → 3 秒业务 → 8 秒心跳 → 13 秒心跳 → 15 秒业务 → 20 秒心跳。
-- 心跳使用独立 SSE 命名事件 `heartbeat`，载荷为 `{ timestamp }`，不伪装成 `text.delta`，也不占用 RunEvent 的 `seq`。
-- EventSource 的 `onmessage` 只接收业务事件，`addEventListener('heartbeat', ...)` 接收心跳。
-- 服务端不会主动结束这个演示连接；客户端断开后清理心跳和演示业务定时器。
-- 连接中断时前端显示重连状态，保留 EventSource 默认自动重连。重连会启动新的演示流，当前没有断点续传或历史补发。
-- 心跳不能保证网络永不断开；当前前端 JSON 解码器也还没有完整的运行时 RunEvent 结构校验。
-
-后端使用 `node server.js`，修改代码后必须重启，不会自动加载新代码。macOS 不支持 Linux 的 `fuser -k 3001/tcp` 写法；优先在原终端 Ctrl+C 后重新 `npm start`，不要重复启动造成端口冲突。
+- 心跳编码为 `event: heartbeat\ndata: {"timestamp":"..."}\n\n`，由命名事件监听器接收；不计入 RunEvent，不占用 `seq`，不混入正文。
+- 等待心跳超时不会取消正在生成的业务任务；没有数据时也不会忙循环。
+- 业务源结束后，传输层仍保持连接、继续发送心跳。Run 完成与 SSE 关闭是两件事。
+- 客户端断开时，StreamingResponse 取消生成器；传输层随后取消待处理业务任务并关闭上游生成器。
+- 前端保留 EventSource 默认自动重连；每次重连会启动新的演示流，当前不支持断点续传或历史补发。
+- 心跳不能保证网络永不断开。当前没有 SSE 事件 `id`、多 Run 通道、模型调用或后台任务队列。
 
 ## 检查
 
-```bash
-# 在项目根目录运行
-node --check backend/server.js
-npm --prefix backend test  # 包含约 20 秒的真实 SSE 连接测试
-# 也可检查已经运行的服务：
-# SSE_TEST_URL=http://localhost:3001/sse node backend/sse.integration.test.js
+在项目根目录执行 Python 测试，包含约 20 秒的真实 Uvicorn SSE 连接测试：
 
+```bash
+cd backend
+.venv/bin/python -m pip check
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+前端检查，在项目根目录执行：
+
+```bash
 cd frontend
 npx tsc --noEmit
 npm run build
 ```
 
-前后端可以独立启动；后续在当前 SSE 演示基础上接入实际 Agent 业务。
+还可用保留的 JavaScript 流测试检查正在运行的 Python 服务是否兼容原协议。在项目根目录执行（需要保留的 Node 测试依赖）：
+
+```bash
+SSE_TEST_URL=http://localhost:3001/sse node backend/sse.integration.test.js
+```
+
+## 回退到旧 Node 后端
+
+仅需要回退时使用：先停止 Python 服务，再在项目根目录执行以下命令。两者不能同时占用 3001。
+
+```bash
+npm --prefix backend install
+npm --prefix backend start
+```
+
+旧代码仍在 [server.js](<backend/server.js>)；后续功能优先在 Python 后端中实现，旧代码不会自动同步新功能。Python 服务运行不需要安装 backend 的 npm 依赖。
