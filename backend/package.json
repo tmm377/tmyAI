@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "test": "node sseEncode.test.js && node sse.integration.test.js"
   },
   "keywords": [],
   "author": "",
