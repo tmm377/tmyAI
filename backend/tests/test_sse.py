@@ -1,8 +1,8 @@
 import asyncio
 import unittest
 
-from app.run_event import EmptyData, RunCompleted, RunStarted, now_iso
-from app.sse import stream_with_heartbeats
+from app.core.run_event import EmptyData, RunCompleted, RunStarted, now_iso
+from app.core.sse import stream_with_heartbeats
 
 
 def started(seq=1):
@@ -121,6 +121,36 @@ class HeartbeatTests(unittest.IsolatedAsyncioTestCase):
         stream = stream_with_heartbeats(source(), idle_seconds=0.01)
         with self.assertRaisesRegex(RuntimeError, "upstream failure"):
             await anext(stream)
+
+    async def test_iterator_anext_may_return_future_not_coroutine(self):
+        class FutureIterator:
+            def __init__(self):
+                self.first = True
+                self.closed = False
+
+            def __aiter__(self):
+                return self
+
+            def __anext__(self):
+                future = asyncio.get_running_loop().create_future()
+                if self.first:
+                    self.first = False
+                    future.set_result(started())
+                else:
+                    future.set_exception(StopAsyncIteration())
+                return future
+
+            async def aclose(self):
+                self.closed = True
+
+        source = FutureIterator()
+        stream = stream_with_heartbeats(source, idle_seconds=0.01)
+        try:
+            self.assertIn('"type":"run.started"', await anext(stream))
+            self.assertTrue((await asyncio.wait_for(anext(stream), 1)).startswith("event: heartbeat"))
+        finally:
+            await stream.aclose()
+        self.assertTrue(source.closed)
 
     async def test_invalid_idle_interval(self):
         async def source():

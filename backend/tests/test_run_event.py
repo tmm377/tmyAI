@@ -3,8 +3,8 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.run_event import now_iso, run_event_adapter
-from app.sse import encode_sse_batch, encode_sse_event, encode_sse_heartbeat
+from app.core.run_event import now_iso, run_event_adapter
+from app.core.sse import encode_sse_batch, encode_sse_event, encode_sse_heartbeat
 
 
 class RunEventTests(unittest.TestCase):

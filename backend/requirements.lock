@@ -1,5 +1,5 @@
-# Tested Python dependency constraints (runtime + test extras).
-# Install: python -m pip install -c requirements.lock -e '.[test]'
+# Tested Python dependency constraints (runtime, also used by offline tests).
+# Install: python -m pip install -c requirements.lock -e .
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
